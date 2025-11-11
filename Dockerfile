@@ -27,6 +27,9 @@ RUN corepack enable && corepack prepare pnpm@latest --activate
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
+# DATABASE_URL temporária para o build (não é usada, apenas para passar na validação)
+ENV DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy?schema=public"
+
 # Gerar Prisma Client
 RUN pnpm prisma generate
 
@@ -54,15 +57,14 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder /app/generated ./generated
 COPY --from=builder /app/prisma ./prisma
-# Copiar node_modules necessário para Prisma CLI
-COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+# Remover prisma.config.ts para evitar problemas no runtime (não é necessário)
+RUN rm -f /app/prisma.config.ts 2>/dev/null || true
 
 # Criar script de inicialização que executa migrations e inicia o servidor
 RUN echo '#!/bin/sh' > /app/start.sh && \
     echo 'set -e' >> /app/start.sh && \
     echo 'echo "Running database migrations..."' >> /app/start.sh && \
-    echo 'prisma migrate deploy || true' >> /app/start.sh && \
+    echo 'prisma migrate deploy --schema=./prisma/schema.prisma || true' >> /app/start.sh && \
     echo 'echo "Starting application..."' >> /app/start.sh && \
     echo 'exec node server.js' >> /app/start.sh && \
     chmod +x /app/start.sh && \
